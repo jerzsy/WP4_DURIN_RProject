@@ -265,6 +265,7 @@ biomass_raw <- biomass_raw %>%
 
 # Add flag for "no bag found" and "two individuals" in replicate bags
 # no bag found: E_SE_O_EN_2_VV_ALL; E_KA_F_EN_2_VM_ALL; E_SE_O_EN_4_VM_ALL; E_KA_O_VV_5_EN_ALL; E_LY_O_CV_2_VV_3 (CV found in bag instead)
+# out bag missing: E_KA_F_VV_5_A_VM_3
 # E_SO_F_CV_2_VM_2 - looks like two individuals, remove? 
 # TO BE CONTINUED with CV and EN being processed. 
 
@@ -276,6 +277,7 @@ biomass_raw <- biomass_raw %>%
     Bag_code == "E_SE_O_EN_4_VM_ALL" ~ "is_there_an_all_bag", #maybe only 3 replicates and that's a mistake in the fieldsheet (NA was written)
     Bag_code == "E_KA_O_VV_5_EN_ALL" ~ "is_there_an_all_bag", #maybe only 3 replicates and that's a mistake in the fieldsheet (3 was written)
     Bag_code == "E_LY_O_CV_2_VV_3" ~ "no_bag_found",
+    Bag_code == "E_KA_F_VV_5_A_VM_3" ~ "out_bag_missing", 
     Bag_code == "E_SO_F_CV_2_VM_2" ~ "maybe_two_individuals",
     Bag_code == "E_SE_O_VM_3_VV_3" ~ "out_part_lost",
     Bag_code == "E_LY_F_EN_1_EN_2" ~ "out_part_lost"
@@ -292,13 +294,17 @@ clean_data <- clean_data %>%
 # Write as CSV
 write_csv(clean_data,"clean_data/DURIN_WP4_clean_4Corners_lab_biomass_weight_dwarf_shrubs_2025.csv")
 
-#####################################################################################
+#--------------------------------------------------------------------------------------------------------------------------#
+############################################### QUICK VISUALIZATION ########################################################
+#--------------------------------------------------------------------------------------------------------------------------#
 #Analysis
 #Maybe should delete individual with no bag found, and out_part_lost + maybe_two_individuals as flags_weight
 
 # First, compute the ratio of leaf to stem
 clean_data_ratio <- clean_data %>%
-  mutate(leaf_stem_ratio = biomass_leaves_total/biomass_stem_total)#biomass_alive_leaves_total / biomass_brown_stem_total) 
+  mutate(leaf_stem_ratio = biomass_leaves_total/biomass_stem_total,
+         leaf_total_ratio = biomass_leaves_total/(biomass_stem_total+biomass_leaves_total))#biomass_alive_leaves_total / biomass_brown_stem_total)
+
 
 #For the coding of north south and inland coastal
 clean_data_ratio <- clean_data_ratio %>%
@@ -331,7 +337,6 @@ Species_Fruit <- c("CV" = "#DF697E",
                    "VV" = "#D93137")
 
 #Plot leaf_stem_ratio for the 4 sites and habitat
-#OUTLIERS ARE E_LY_O_EN_3 VV_3 and E_LY_O_EN_3 VV_4 TO BE CHECKED
 ggplot(biomass_vv_weighed,
        aes(x = habitat,
            y = leaf_stem_ratio,
