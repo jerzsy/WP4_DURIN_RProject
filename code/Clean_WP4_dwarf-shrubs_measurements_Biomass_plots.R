@@ -93,6 +93,11 @@ raw_df <- raw_df %>%
       TRUE ~ siteID
     )
   )
+#Quick check on siteID and site_name
+#a <- unique(raw_df$siteID)
+#print(a)
+#b <- unique(raw_df$site_name)
+#print(b)
 
 ### Habitat
 raw_df <- raw_df %>%
@@ -116,6 +121,12 @@ raw_df <- raw_df %>%
     )
   )
 
+#Quick check on siteID and site_name
+# a <- unique(raw_df$habitat)
+# print(a)
+# b <- unique(raw_df$speciesID)
+# print(b)
+
 # 2. Calculate Stem length IN + OUT of the plot (it's needed for North plot only) as the sum of stem length in and stem length out
 # I need to calculate it now for the next 'flag column' creation step
 raw_df <- raw_df %>%
@@ -133,6 +144,9 @@ raw_df <- raw_df %>%
 
 # 4. Correct a few measurements with "0" as top height. I checked in the lab, they either don't have any canopy associated
 # with the measurements, or all dead leaves. Updating them to NAs.
+# I also noticed in the North that there is at least a few measurements of height (in or out) that are not associated with any leaves
+# (in or out) or only dead leaves, in the biomass weights. So I will correct it when merging with the biomass database. So this part here 
+# with "0" height could be solved later on then. 
 raw_df <- raw_df %>%
   mutate(
     top_height_out_all = case_when(
@@ -147,15 +161,49 @@ raw_df <- raw_df %>%
   )
 
 # 4. Add columns with flags
+##################### A FEW IMPORTANT EXPLANATIONS ##########################
+# Here, I'm identifying different things
+# - values that may be wrong (negative, very tall individuals based on experience in the field, etc)
+# - Missing values inside of the plot (height in = HI, stem length in = SI, diameter in = DI)
+# - Only SOME missing values outside of the plot (height out = HO, stem length out = SO, diameter out = DO) can be checked. Indeed:
+# > I can potentially detect missing HO by comparing with the biomass weights database: if there are leaves outside, there may be a HO missing. 
+# However, nothing can tell me about how the plant was lying outside of the plot, i.e, if the canopy was just lying on the ground, 
+# being part of the "bottom" canopy and not the "top" canopy.
+# > As for DO, I can only detect it with an R script in the HISODI configuration, where there should be either an HO or DO or both missing and: 
+# if there is a stem out, but no canopy out, there must be a stem diam measured out. 
+# For the other cases (HOSODI, HOSIDI), I can only know by opening the bags (that do have an outside part, but without diameter out measured) 
+# again, and determining where it was rooted; which seems like a lot of work to be done. The biomass weights cannot tell me about this. 
+# For HISIDI, I can identify if they were biomass weight out while there are only measurements in. That would mean, it's should be either HISODO HOSIDI HOSODI or HOSODO.
+# Note: for HOSIDI and HOSODI, I would probably have already noticed when sorting the bags because there would be a mismatch between the database (only IN) and the bags
+# I find: IN and OUT. But I will check in the other R script merging both databases (weights and measurements) and then check the configuration in the lab.
+# > As for SO, I can detect it with an R script in the HISIDO and HOSIDO configurations: if there is a diameter out (i.e, measured where rooted), 
+# there must be a stem length out. Same note regarding HISIDI. I can detect it and then check in the lab the configuration. 
+# - Flag for the following situation in the North: when entering data in the North, I noticed a strange pattern, i.e, always a stem diameter measured out when there was a HO/height measured
+# out. Which can obviously happen - but it is strange that systematically, when there is canopy out, it is "rooted out" (as the diameter out is measured
+# when the plant is rooted out). Having that in mind, the configurations to check are: HISIDO, HOSIDO and HOSODO. HISODO is possible if there is no HO missing,
+# so we didn't check it in the lab but I will cross check when merging with the biomass weights database, that there is actually no leaves out and so no
+# potential HO missing (making it a HOSODO to be checked). More explanations about how we checked (in the lab) these three configurations are here and below: 
+## Check for North: I think they measured out all the time (or at least sometimes), even when not rooted outside. At least for some.
+# So (H/S/D= height/stem length/diameter; I/O: inside/inside+outside):
+# HI SI DI - if no mistake in the field (no missing value), this case is fine.
+# HI SI DO - this case should not exist - must be a missing value (logically SO, maybe HO in the North) - check root in/out + missing value in lab
+# HI SO DI - this case should not exist - must be a missing value (either DO or HO) - check missing value (not specific to North plots)
+# HI SO DO - if no mistake in the field (no missing value), this case is fine.
+# HO SI DI - if longest stem is in the plot, this case is fine.
+# HO SI DO - this case should not exist - must be a missing value (SO) or they measured diameter on canopy out - check root in/out OR missing value in lab
+# HO SO DI - if no mistake in the field (no missing value), this case is fine.
+# HO SO DO - if individual rooted out, it's fine, if rooted in, no - check root in/out in lab.
+# To be checked: HI SI DO; HI SO DI (not specific to North plots); HO SI DO; HO SO DO
+
 #-------------------------------------------------------------------#
 ## flag function for automatic check on measurements! ###
-make_flags <- function(cover, top_in, top_in_flowers, top_out, top_in_out, top_in_out_flowers, stem_len_in, stem_len_out, stem_len_in_out, stem_diam_in, stem_diam_out, species) {
+make_flags <- function(siteID, cover, top_in, top_in_flowers, top_out, top_in_out, top_in_out_flowers, stem_len_in, stem_len_out, stem_len_in_out, stem_diam_in, stem_diam_out, species) {
   stem_len = case_when(
     !is.na(stem_len_in) & is.na(stem_len_in_out) ~ stem_len_in,
     !is.na(stem_len_in_out) ~ stem_len_in_out,
     TRUE ~ NA_real_
   )
-  
+  #1. Values that may be wrong
   flags <- c(
     #Check for negative values
     case_when(
@@ -186,50 +234,96 @@ make_flags <- function(cover, top_in, top_in_flowers, top_out, top_in_out, top_i
       TRUE ~ NA_character_
     ),
     
-    #check for NA values in EN, VV, CV or VM height/stem length/stem diameter - except if full line is NA
-    case_when(# check for missing value inside the plot
-      species %in% c("EN","VV","CV","VM") &
-        (is.na(top_in) | is.na(stem_len_in) | is.na(stem_diam_in)) &
-        !(is.na(top_in) & is.na(stem_len_in) & is.na(stem_diam_in)) ~ "missing_measured_value_in",
+    # Check for remaining top_height values equal to 0. It is up to the data user to decide what to do with these values. 
+    # May be a bit suspicious for TOP height.
+    # Later, I checked in the bag - most of them didn't have any canopy associated with the height. So I changed it to NA (see before). 
+    case_when(
+      (top_in == 0) | (top_in_flowers == 0) | (top_out == 0) | (top_in_out == 0) | (top_in_out_flowers == 0) ~ "top_height_equal_0",
       TRUE ~ NA_character_
     ),
     
-    #check for NA values in EN, VV, CV or VM stem length/stem diameter when part of the individual is out
-    case_when(#no stem length out while stem diameter out. If stem diameter out, there is a stem out. if height in only, can be missing value (SO, HO) 
-      # with maybe a mistake on diam out (on canopy)
+    #2. Missing values inside the plot
+    #check for NA values in EN, VV, CV or VM height/stem length/stem diameter - except if full line is NA
+    case_when(# check for missing value inside the plot
+      species %in% c("EN","VV","CV","VM") &
+        (is.na(stem_len_in)) &
+        !(is.na(top_in) & is.na(top_in_flowers) & is.na(stem_len_in) & is.na(stem_diam_in) 
+          & is.na(top_out) & is.na(top_in_out) & is.na(stem_len_out) & is.na(stem_len_in_out) & is.na(stem_diam_out) & is.na(top_in_out_flowers)) 
+      ~ "missing_length_in",
+      TRUE ~ NA_character_
+    ),
+    case_when(# check for missing value inside the plot
+      species %in% c("EN","VV","CV","VM") &
+        (is.na(stem_diam_in)) &
+        !(is.na(top_in) & is.na(top_in_flowers) & is.na(stem_len_in) & is.na(stem_diam_in) 
+          & is.na(top_out) & is.na(top_in_out) & is.na(stem_len_out) & is.na(stem_len_in_out) & is.na(stem_diam_out) & is.na(top_in_out_flowers)) 
+      ~ "missing_diam_in",
+      TRUE ~ NA_character_
+    ),
+    case_when(# check for missing value inside the plot
+      species %in% c("EN","VV","CV","VM") &
+        (is.na(top_in)) &
+        !(is.na(top_in) & is.na(top_in_flowers) & is.na(stem_len_in) & is.na(stem_diam_in) 
+          & is.na(top_out) & is.na(top_in_out) & is.na(stem_len_out) & is.na(stem_len_in_out) & is.na(stem_diam_out) & is.na(top_in_out_flowers)) 
+      ~ "missing_height_in_or_no_canopy_in",
+      TRUE ~ NA_character_
+    ), 
+    
+    #3. Missing values outside the plot that can be detected; and "wrong" DO measurements in the North plots.
+    case_when(#North 
+      #no stem length out while stem diameter out. If stem diameter out, there is a stem out. if height in only (HI), can be missing value (SO, HO) 
+      # with maybe a mistake on diam out (on canopy - HO).
+      # Case HI SI DO, see below.
+      # Checked in lab for North. No such case found.
+      species %in% c("EN","VV","CV","VM") &
+        (siteID == "SE" | siteID == "KA") &
+        (is.na(stem_len_out) & is.na(stem_len_in_out)) & (is.na(top_out) & is.na(top_in_out) & is.na(top_in_out_flowers)) &
+        !(is.na(stem_diam_out)) ~ "missing_measured_value_out_HO_SO_check_root", #Now that it has been checked for the North - there is no such case -, this case is only a missing value (South).  
+      TRUE ~ NA_character_
+    ),
+    case_when(#South 
+      #no stem length out while stem diameter out. If stem diameter out, there is a stem out (SO missing).
       # Case HI SI DO, see below.
       species %in% c("EN","VV","CV","VM") &
+        (siteID == "LY" | siteID == "SO") &
         (is.na(stem_len_out) & is.na(stem_len_in_out)) & (is.na(top_out) & is.na(top_in_out) & is.na(top_in_out_flowers)) &
-        !(is.na(stem_diam_out)) ~ "missing_measured_value_out_check_root", 
+        !(is.na(stem_diam_out)) ~ "missing_measured_value_out_SO",
       TRUE ~ NA_character_
     ),
     case_when( # if stem out, can be either stem or canopy out or both so missing diameter out or height out.
       #Case HI SO DI, see below.
+      # Checked in lab for North. The flag can stay as it is. 
       species %in% c("EN","VV","CV","VM") &
         (!(is.na(stem_len_out)) | !(is.na(stem_len_in_out))) &
-        (is.na(stem_diam_out) & is.na(top_out) & is.na(top_in_out) & is.na(top_in_out_flowers)) ~ "missing_measured_value_out",
+        (is.na(stem_diam_out) & is.na(top_out) & is.na(top_in_out) & is.na(top_in_out_flowers)) ~ "missing_measured_value_out_HO_DO",
       TRUE ~ NA_character_
     ),
-    case_when( # if diam out and canopy (H) out but no stem out (to root): either missing value (SO) or measured diam on canopy
-      #Case HO SI DO, see below.
+    # case_when( #North #Removing it because it was one case that was checked and updated below. Otherwise it is polluting the rest of the cleaning.
+    #   # if diam out and canopy (H) out but no stem out (to root): either missing value (SO) or measured diam on canopy
+    #   # Case HO SI DO, see below.
+    #   # Checked in lab for North.
+    #   species %in% c("EN","VV","CV","VM") &
+    #     (siteID == "SE" | siteID == "KA") &
+    #     !(is.na(stem_diam_out)) & !(is.na(top_out) & is.na(top_in_out) & is.na(top_in_out_flowers)) &
+    #     (is.na(stem_len_out) & is.na(stem_len_in_out)) ~ "missing_measured_value_out_SO_or_MISTAKE_ON_DIAM_OUT_NORTH",
+    #   TRUE ~ NA_character_
+    # ),
+    case_when( #South
+      # if diam out and canopy (H) out but no stem out (to root): missing value is SO in the South.
+      # Case HO SI DO, see below.
       species %in% c("EN","VV","CV","VM") &
+        (siteID == "LY" | siteID == "SO") &
         !(is.na(stem_diam_out)) & !(is.na(top_out) & is.na(top_in_out) & is.na(top_in_out_flowers)) &
-        (is.na(stem_len_out) & is.na(stem_len_in_out)) ~ "missing_measured_value_out_or_MISTAKE_ON_DIAM_OUT",
+        (is.na(stem_len_out) & is.na(stem_len_in_out)) ~ "missing_measured_value_out_SO",
       TRUE ~ NA_character_
-    ),
+    )
     # case_when( # if diam out and canopy (H) out and stem out (tip to root): maybe they measured diam on canopy
-    #   #Case HO SO DO, see below. #CHECKED
+    #   #Case HO SO DO, see below. #CHECKED #REMOVING IT BECAUSE NOT NECESSARY ANYMORE
     #   species %in% c("EN","VV","CV","VM") &
     #     !(is.na(stem_diam_out)) & !(is.na(top_out) & is.na(top_in_out) & is.na(top_in_out_flowers)) &
     #     (!(is.na(stem_len_out)) | !(is.na(stem_len_in_out))) ~ "MAYBE_MISTAKE_ON_DIAM_OUT_TO_CHECK",
     #   TRUE ~ NA_character_
     # ),
-    
-    # Check for top_height values equal to 0. It is up to the data user to decide what to do with these values. May be a bit suspicious for TOP height.
-    case_when(
-      (top_in == 0) | (top_in_flowers == 0) | (top_out == 0) | (top_in_out == 0) | (top_in_out_flowers == 0) ~ "top_height_equal_0",
-      TRUE ~ NA_character_
-    )
   )
   
   # Remove NAs → keep only flags that triggered
@@ -243,7 +337,7 @@ make_flags <- function(cover, top_in, top_in_flowers, top_out, top_in_out, top_i
 clean_df <- raw_df %>%
   mutate(
     flags = pmap(
-      list(plant_cover, 
+      list(siteID, plant_cover, 
            top_height_in_all, top_height_in_without_flowers, top_height_out_all, top_height_in_out_all, top_height_in_out_without_flowers, 
            stem_length_in, stem_length_only_out, stem_length_in_out, 
            stem_diam_in, stem_diam_out,
@@ -252,10 +346,17 @@ clean_df <- raw_df %>%
     )
   )
 
-## Manual flags
+# # find "missing_*measured_value*_in" in flags for checking. # TO BE CHECKED FOR SOUTH WHEN DONE IN THE LAB (already checked for VV and VM; to do for EN and CV)
+# flag_missing_in <- clean_df %>%
+#   tidyr::unnest(flags) %>%
+#   dplyr::filter(flags %in% c("missing_length_in","missing_diam_in","missing_height_in_or_no_canopy_in")) %>%
+#   dplyr::select(plotID, speciesID, plant_nr, flags)
+
+## Adding a few manual flags that are directly associated with the measurements. For other flags linked to biomass weights, see the relevant R script. 
 #E_SE_F_CV_2 CV 3 probably no canopy in - delete?
 #E_SO_F_CV_2_VM_2 look like there are two different individuals - should this be removed? #in weight database cleaning
 #E_SE_O_VM_3_VV_3 out part lost in the field + E_LY_F_EN_1_EN2 #here and in weight database cleaning
+
 clean_df <- clean_df %>%
   rowwise() %>%
   mutate(
@@ -277,15 +378,15 @@ clean_df <- clean_df %>%
 # HO SI DO - this case should not exist - must be a missing value (SO) or they measured diameter on canopy out - check root in/out OR missing value in lab
 # HO SO DI - if no mistake in the field (no missing value), this case is fine.
 # HO SO DO - if individual rooted out, it's fine, if rooted in, no - check root in/out in lab.
-# To be checked: HI SI DO; HI SO DI?; HO SI DO; HO SO DO
+# To be checked: HI SI DO; HI SO DI (not specific to North plots); HO SI DO; HO SO DO
 
-## Export a table with bagID for flags "missing_measured_value_out_check_root"; "missing_measured_value_out"; "missing_measured_value_out_or_MISTAKE_ON_DIAM_OUT";
+## Export a table with bagID for flags "missing_measured_value_out_HO_SO_check_root"; "missing_measured_value_out_HO_DO"; "missing_measured_value_out_SO_or_MISTAKE_ON_DIAM_OUT_NORTH";
 # "MAYBE_MISTAKE_ON_DIAM_OUT_TO_CHECK"
 
 # target_flags <- c(
-#   "missing_measured_value_out_check_root",
-#   "missing_measured_value_out",
-#   "missing_measured_value_out_or_MISTAKE_ON_DIAM_OUT",
+#   "missing_measured_value_out_HO_SO_check_root",
+#   "missing_measured_value_out_HO_DO",
+#   "missing_measured_value_out_SO_or_MISTAKE_ON_DIAM_OUT_NORTH",
 #   "MAYBE_MISTAKE_ON_DIAM_OUT_TO_CHECK"
 # )
 # 
@@ -296,8 +397,9 @@ clean_df <- clean_df %>%
 # 
 # write.csv(flag_export, "clean_data/flag_report_bagID.csv", row.names = FALSE)
 
-##Now, add manual flags for the root in/root out. With the flag_report_bagID, I came back to the lab with Maike and we checked every bags to identify
-#if it was rooted in or out. So now, I will add a flag for the one that are actually rooted in or likely in, or likely out.
+##Now, add manual flags for the root in/root out. With the flag_report_bagID, I came back to the lab with Maike 
+# and we checked every bags to identify if it was rooted in or out. 
+# So now, I will add a flag for the one that are actually rooted in or likely in, or likely out.
 #I don't write the ones that were identified as out, as it is as it should be. See fieldsheet for more details.
 #Note, when we checked, some where already separated for leaves and stem + some other already weighed (cut, without leaves)
 # I will also manually select the diameter in for these ones that actually have a diameter in and out measured.   
@@ -307,7 +409,7 @@ clean_df <- clean_df %>%
 #E_SE_O_VM_5_EN_3 root_in #only roots inside
 #E_SE_F_EN_2_VM_3 root_in #pic
 #E_SE_F_EN_2_EN_1 root_in #pic #thickest stem in
-#E_SE_F_EN_2_EN_3 root_likely_out #pic #hairy roots only on the outside, thickes stem on the outside
+#E_SE_F_EN_2_EN_3 root_likely_out #pic #hairy roots only on the outside, thickest stem on the outside
 #E_SE_F_EN_3_EN_2 unclear_where_rooted #pic #hairy roots only out
 #E_SE_F_EN_5_EN_1 root_likely_out #pic #thickest stem out, connects to stem from inside
 #E_SE_F_CV_3_EN_1 root_likely_out #pic #hairroots only on the outside, thickest stem on the outside
@@ -336,7 +438,7 @@ clean_df <- clean_df %>% #CHECK HERE #ROWWISE?
       plotID == "E_SE_O_CV_2" & speciesID == "EN" & plant_nr == 2 ~ list(c(flags, "root_in")),
       plotID == "E_SE_O_VM_5" & speciesID == "EN" & plant_nr == 3 ~ list(c(flags, "root_in")),
       plotID == "E_SE_F_EN_2" & speciesID == "VM" & plant_nr == 3 ~ list(c(flags, "root_in")),
-      plotID == "E_SE_F_EN_2" & speciesID == "EN" & plant_nr == 1 ~ list(c(flags, "root_in")),
+      plotID == "E_SE_F_EN_2" & speciesID == "EN" & plant_nr == 1 ~ list(c(flags, "root_in", "MISTAKE_ON_DIAM_OUT")),
       plotID == "E_SE_F_EN_2" & speciesID == "EN" & plant_nr == 3 ~ list(c(flags, "root_likely_out")),
       plotID == "E_SE_F_EN_3" & speciesID == "EN" & plant_nr == 2 ~ list(c(flags, "unclear_where_rooted")),
       plotID == "E_SE_F_EN_5" & speciesID == "EN" & plant_nr == 1 ~ list(c(flags, "root_likely_out")),
@@ -348,7 +450,7 @@ clean_df <- clean_df %>% #CHECK HERE #ROWWISE?
       plotID == "E_KA_O_EN_1" & speciesID == "EN" & plant_nr == 3 ~ list(c(flags, "root_likely_out")),
       plotID == "E_KA_O_EN_2" & speciesID == "EN" & plant_nr == 2 ~ list(c(flags, "root_likely_in")),
       plotID == "E_KA_O_VV_5" & speciesID == "EN" & plant_nr == 2 ~ list(c(flags, "root_likely_out")),
-      plotID == "E_KA_F_EN_2" & speciesID == "VM" & plant_nr == 1 ~ list(c(flags, "missing_diam_out")),
+      plotID == "E_KA_F_EN_2" & speciesID == "VM" & plant_nr == 1 ~ list(c(flags, "missing_measured_value_out_DO")),#diameter missing
       plotID == "E_KA_F_EN_3" & speciesID == "EN" & plant_nr == 3 ~ list(c(flags, "root_likely_out")),
       plotID == "E_KA_F_VV_4" & speciesID == "EN" & plant_nr == 2 ~ list(c(flags, "root_likely_out")),
       plotID == "E_KA_F_VV_5" & speciesID == "EN" & plant_nr == 2 ~ list(c(flags, "root_in")),
@@ -371,14 +473,14 @@ clean_df <- clean_df %>%
   mutate(
     number_harvested_indiv_without_3_rep = 
       case_when(
-        plotID == "E_SE_O_EN_4" & speciesID == "VM"  ~ 0, #NA was written instead of 0 (3 replicates)
+        plotID == "E_SE_O_EN_4" & speciesID == "VM"  ~ NA,#0, #NA was written instead of 0 (3 replicates); no ALL bag found; is there an all bag? keeping NA for now.
         plotID == "E_SE_O_EN_4" & speciesID == "EN"  ~ 32, #NA was written
         plotID == "E_SE_O_CV_5" & speciesID == "VM"  ~ 1, #0 was written
         plotID == "E_SE_O_VV_4" & speciesID == "VV" ~ 1,#was written 0 instead of 1 as there is an all bag with one individual.
         plotID == "E_SE_F_VV_2" & speciesID == "VM" ~ 1, #NA was written
         plotID == "E_KA_O_VM_1" & speciesID == "VV" ~ 3, #NA was written 
         plotID == "E_KA_O_VM_1" & speciesID == "EN" ~ 0, #NA was written instead of 0 (only 1 replicate)
-        plotID == "E_KA_F_EN_2" & speciesID == "VM" ~ 0, #NA was written instead of 0 (3 replicates)
+        plotID == "E_KA_F_EN_2" & speciesID == "VM" ~ NA,#0, #NA was written instead of 0 (3 replicates); no ALL bag found; is there an all bag? keeping NA for now. 
         plotID == "E_KA_F_VM_2" & speciesID == "VM" ~ 18, #NA was written
         plotID == "E_KA_F_VM_4" & speciesID == "VM" ~ 20, #NA was written
         plotID == "E_KA_F_VM_4" & speciesID == "VV" ~ 25, #NA was written
@@ -391,8 +493,8 @@ clean_df <- clean_df %>%
         plotID == "E_SO_F_CV_2" & speciesID == "VM" ~ 22,#to count in the lab!#counted
         #plotID == "E_SO_F_CV_2" & speciesID == "CV" ~ ,#to count in the lab!
         
-        plotID == "E_SE_O_EN_2" & speciesID == "VV" ~ 0,#was written 3 for the 3 replicates instead of 0
-        plotID == "E_KA_O_VV_5" & speciesID == "EN" ~ 0,#was written 3 for the 3 replicates instead of likely 0 as we could not find an "all" bag.
+        plotID == "E_SE_O_EN_2" & speciesID == "VV" ~ NA,#0 #was written 3 for the 3 replicates instead of 0 likely; no all bag found; is there an all bag? writing NA instead.
+        plotID == "E_KA_O_VV_5" & speciesID == "EN" ~ NA, #0,#was written 3 for the 3 replicates instead of likely 0 as we could not find an "all" bag; is there an all bag? Keeping NA for now ... 
         plotID == "E_SE_F_CV_3" & speciesID == "VV" ~ 0,#was written 2 for the 2 replicates instead of likely 0 (no extra all bags).
         
         TRUE ~ number_harvested_indiv_without_3_rep
@@ -421,11 +523,30 @@ clean_df <- clean_df %>%
   ungroup() %>%
   select(-number_replicates)
 
+
+#------------------------------------------------------------------------------------------------#
 # 6. Create new columns that give the stem diameter and stem length of the full individual, whether it is laying only in the plot
 # Or both in and outside of the plot.
 # This means, if there is a stem length in + out, this is the full length of the individual; otherwise it's the stem length in.
 # This means, if there is a stem diameter out, this is the full diameter of the individual; otherwise it's the stem diameter in. 
 # Except for the individuals from the North that have been identified in the lab as root_in
+
+## DEAL WITH MISSING MEASURED VALUES OUT first!! Indeed, if there is a missing value out
+## I can't apply the same logic. I will update manually the "full_individual_..." accordingly.
+
+## Measurements are still being taken in the lab right now (August 2026). So I can only cross-check here
+## for the VV in the North and South (all 4 sites); and in the North, where the measurements were taken in the field.
+## No missing value out for VV identified here.
+## Only missing value is for KA_F_EN_2_VM_1 - diameter out 
+
+flags_unique <- unique(unlist(clean_df$flags))
+target_flags_out <- flags_unique[grepl("^missing_measured_value_out", flags_unique)]
+flag_missing_out <- clean_df %>%
+  tidyr::unnest(flags) %>%
+  dplyr::filter(flags %in% target_flags_out) %>%
+  dplyr::select(plotID, speciesID, plant_nr, flags)
+
+# I could remove these following lines and only determine full indiv measures once merged with the biomass weights.
 clean_df <- clean_df %>%
   mutate(
     full_indiv_stem_length = case_when(
@@ -441,21 +562,23 @@ clean_df <- clean_df %>%
   )
 
 #Exceptions for individuals in the north rooted in with stem diameter out and in measured
+# And for the missing diameter out of KA_F_EN_2_VM_1. full_indiv_stem_diameter must be NA instead of stem_diam_in.
 #in and likely in 
 # TO BE CONTINUED FOR CV #DONE ALL ROOTED OUT
 clean_df <- clean_df %>% #CHECK HERE
   mutate(
     full_indiv_stem_diameter = case_when(
-      plotID == "E_SE_O_CV_2" & speciesID == "EN" & plant_nr == 1 ~ stem_diam_in,
-      plotID == "E_SE_O_CV_2" & speciesID == "EN" & plant_nr == 2 ~ stem_diam_in,
-      plotID == "E_SE_O_VM_5" & speciesID == "EN" & plant_nr == 3 ~ stem_diam_in,
-      plotID == "E_SE_F_EN_2" & speciesID == "VM" & plant_nr == 3 ~ stem_diam_in,
-      plotID == "E_SE_F_EN_2" & speciesID == "EN" & plant_nr == 1 ~ stem_diam_in,
-      plotID == "E_SE_F_CV_3" & speciesID == "EN" & plant_nr == 2 ~ stem_diam_in,
-      plotID == "E_SE_F_VM_2" & speciesID == "VM" & plant_nr == 1 ~ stem_diam_in,
-      plotID == "E_KA_O_EN_2" & speciesID == "EN" & plant_nr == 2 ~ stem_diam_in,
-      plotID == "E_KA_F_VV_5" & speciesID == "EN" & plant_nr == 2 ~ stem_diam_in,
-      plotID == "E_KA_F_VV_5" & speciesID == "EN" & plant_nr == 3 ~ stem_diam_in,
+      plotID == "E_SE_O_CV_2" & speciesID == "EN" & plant_nr == 1 ~ stem_diam_in, #mistake on diam out, but root in
+      plotID == "E_SE_O_CV_2" & speciesID == "EN" & plant_nr == 2 ~ stem_diam_in, #mistake on diam out, but root in
+      plotID == "E_SE_O_VM_5" & speciesID == "EN" & plant_nr == 3 ~ stem_diam_in, #mistake on diam out, but root in
+      plotID == "E_SE_F_EN_2" & speciesID == "VM" & plant_nr == 3 ~ stem_diam_in, #mistake on diam out, but root in
+      plotID == "E_SE_F_EN_2" & speciesID == "EN" & plant_nr == 1 ~ stem_diam_in, #mistake on diam out, but root in
+      plotID == "E_SE_F_CV_3" & speciesID == "EN" & plant_nr == 2 ~ stem_diam_in, #mistake on diam out, but root in
+      plotID == "E_SE_F_VM_2" & speciesID == "VM" & plant_nr == 1 ~ stem_diam_in, #mistake on diam out, but root in
+      plotID == "E_KA_O_EN_2" & speciesID == "EN" & plant_nr == 2 ~ stem_diam_in, #mistake on diam out, but root in
+      plotID == "E_KA_F_VV_5" & speciesID == "EN" & plant_nr == 2 ~ stem_diam_in, #mistake on diam out, but root in
+      plotID == "E_KA_F_VV_5" & speciesID == "EN" & plant_nr == 3 ~ stem_diam_in, #mistake on diam out, but root in
+      plotID == "E_KA_F_EN_2" & speciesID == "VM" & plant_nr == 1 ~ NA_real_, #missing diameter out
       TRUE ~ full_indiv_stem_diameter
     )
   )
@@ -467,14 +590,17 @@ clean_df <- clean_df %>% #CHECK HERE
 # in/out depending on the biomass in/out)
 # In the South, vegetation height when the individual was both in and out was measured in the plot and on the full individual. 
 
-clean_df <- clean_df %>%
-  mutate(
-    full_indiv_top_height = case_when(
-      !is.na(top_height_in_out_all) ~ top_height_in_out_all,# only for South site then, as for North sites it's only out_all measured.
-      is.na(top_height_in_out_all) & is.na(top_height_out_all) & !is.na(top_height_in_all) ~ top_height_in_all, # So for North sites, that will only tell when it's fully in. 
-      TRUE ~ NA_real_
-    )
-  )
+# Commenting it for now, it is too uncertain. I want to check with the biomass weight database that there is no leaves out so
+# no potential height out missing. 
+
+# clean_df <- clean_df %>%
+#   mutate(
+#     full_indiv_top_height = case_when(
+#       !is.na(top_height_in_out_all) ~ top_height_in_out_all,# only for South site then, as for North sites it's only out_all measured.
+#       is.na(top_height_in_out_all) & is.na(top_height_out_all) & !is.na(top_height_in_all) ~ top_height_in_all, # So for North sites, that will only tell when it's fully in. 
+#       TRUE ~ NA_real_
+#     )
+#   )
 
 #7. Correct a few wrong plotID/Bag_code in the fieldsheet that I have now identified in the lab. 
 ##First, remove the empty KA_O_VM_2 plotID lines from clean_df
@@ -543,8 +669,9 @@ clean_df <- clean_df %>%
   
 # 7. Reorganize columns of the dataset so that everything comes before the comment/flags columns; 
 # and full stem length and stem diameter columns come after stem_length_in_out
-final_df <- clean_df %>%
-  select(year:stem_length_in_out, full_indiv_top_height, full_indiv_stem_length, full_indiv_stem_diameter, number_harvested_indiv_without_3_rep:number_harvest_indiv, Pic_numbers, comment, recorder_lab, date_lab, comment_lab, flags)
+final_df <- clean_df %>% 
+  select(year:stem_length_in_out, #full_indiv_top_height,
+         full_indiv_stem_length, full_indiv_stem_diameter, number_harvested_indiv_without_3_rep:number_harvest_indiv, Pic_numbers, comment, recorder_lab, date_lab, comment_lab, flags)
 
 # 8. Export dataset
 ## Change flags column into something readable outside R.
@@ -558,6 +685,9 @@ final_df_export_csv$flags <- vapply(
 ## Export csv file
 write_csv(final_df_export_csv, "clean_data/DURIN_WP4_clean_4Corners_field_biomass_structure_cover_dwarf_shrubs_2025.csv")#_OFF_SE_KA_ONLY.csv")
 
+#--------------------------------------------------------------------------------------------------------------------------#
+############################################### QUICK VISUALIZATION ########################################################
+#--------------------------------------------------------------------------------------------------------------------------#
 # Quick ggplots
 ## Cover vs top height in
 ggplot(clean_df, aes(x = plant_cover, y = top_height_in_all, color = speciesID)) +
