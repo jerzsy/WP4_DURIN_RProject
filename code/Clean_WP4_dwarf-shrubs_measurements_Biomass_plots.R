@@ -70,7 +70,8 @@ raw_df <- raw_df %>%
 # Make sure there is no blank space in the beginning or the end of the string in the character columns
 raw_df <- raw_df %>%
   mutate(across(where(is.character), ~ trimws(.)))
-# Site names
+
+# Site names (quite useless)
 raw_df <- raw_df %>%
   mutate(
     site_name = case_when(
@@ -129,6 +130,11 @@ raw_df <- raw_df %>%
 
 # 2. Calculate Stem length IN + OUT of the plot (it's needed for North plot only) as the sum of stem length in and stem length out
 # I need to calculate it now for the next 'flag column' creation step
+# Also the case for a few measurements in the lab for the South plots. Also, it prevents problems
+# linked to the measurements taken in the lab (in and out separately) not matching the in+out from the field.
+# I could check for mismatch in the South for the sum of the IN and OUT columns compared to the IN+OUT column
+# But I don't think it's necessary, because we will probably select the ones that were measured in the lab,
+# otherwise we can't be sure about the matching of in and in+out. 
 raw_df <- raw_df %>%
   mutate(
     stem_length_in_out = case_when(
@@ -136,6 +142,15 @@ raw_df <- raw_df %>%
       TRUE ~ stem_length_in_out
     )
   )
+
+#Print cases where there is only stem measured out since: what if longest stem only out?
+# If something prints - check in the database that it is not a missing measure,
+# but because longest stem is only out.
+print(raw_df %>%
+  filter(is.na(stem_length_in) & !is.na(stem_length_only_out)) %>%
+  select(plotID, speciesID, plant_nr, stem_length_in, stem_length_only_out, stem_length_in_out)
+) #RETURNS NOTHING
+
 ## Limit to one decimal
 raw_df <- raw_df %>%
   mutate(
@@ -179,7 +194,7 @@ raw_df <- raw_df %>%
 # > As for SO, I can detect it with an R script in the HISIDO and HOSIDO configurations: if there is a diameter out (i.e, measured where rooted), 
 # there must be a stem length out. Same note regarding HISIDI. I can detect it and then check in the lab the configuration. 
 # - Flag for the following situation in the North: when entering data in the North, I noticed a strange pattern, i.e, always a stem diameter measured out when there was a HO/height measured
-# out. Which can obviously happen - but it is strange that systematically, when there is canopy out, it is "rooted out" (as the diameter out is measured
+# out. Which can obviously happen - but it is strange that systematically, when there is canopy out, it is "rooted out" (as the diameter out should be only measured
 # when the plant is rooted out). Having that in mind, the configurations to check are: HISIDO, HOSIDO and HOSODO. HISODO is possible if there is no HO missing,
 # so we didn't check it in the lab but I will cross check when merging with the biomass weights database, that there is actually no leaves out and so no
 # potential HO missing (making it a HOSODO to be checked). More explanations about how we checked (in the lab) these three configurations are here and below: 
@@ -187,7 +202,7 @@ raw_df <- raw_df %>%
 # So (H/S/D= height/stem length/diameter; I/O: inside/inside+outside):
 # HI SI DI - if no mistake in the field (no missing value), this case is fine.
 # HI SI DO - this case should not exist - must be a missing value (logically SO, maybe HO in the North) - check root in/out + missing value in lab
-# HI SO DI - this case should not exist - must be a missing value (either DO or HO) - check missing value (not specific to North plots)
+# HI SO DI - this case should not exist - must be a missing value (either DO or HO) - check missing value (not specific to North plots) - except if long stem without leaves?
 # HI SO DO - if no mistake in the field (no missing value), this case is fine.
 # HO SI DI - if longest stem is in the plot, this case is fine.
 # HO SI DO - this case should not exist - must be a missing value (SO) or they measured diameter on canopy out - check root in/out OR missing value in lab
@@ -547,6 +562,7 @@ flag_missing_out <- clean_df %>%
   dplyr::select(plotID, speciesID, plant_nr, flags)
 
 # I could remove these following lines and only determine full indiv measures once merged with the biomass weights.
+# (But stuff that I checked here needed to be checked here because I could not reopen all the bags to check for missing values)
 clean_df <- clean_df %>%
   mutate(
     full_indiv_stem_length = case_when(
