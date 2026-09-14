@@ -135,7 +135,7 @@ col_spec_measure <- cols(
   stem_length_in = col_double(),
   stem_length_only_out = col_double(),
   stem_length_in_out = col_double(),
-  full_indiv_top_height = col_double(),
+  #full_indiv_top_height = col_double(),#removed for now
   full_indiv_stem_length = col_double(),              
   full_indiv_stem_diameter = col_double(), 
   number_harvested_indiv_without_3_rep = col_integer(),
@@ -148,16 +148,16 @@ col_spec_measure <- cols(
   flags = col_character()
 )
 
-#Open cleaned database
+# 1. Open cleaned databases
 db_weight <- read_csv(file_path_weight, col_types = col_spec_weight,na = c("NA",""))
 db_measure <- read_csv(file_path_measure, col_types = col_spec_measure,na = c("NA",""))
 
-# Merge the two databases by Bag_code
+# 2. Merge the two databases by Bag_code
 ##Correct a few Bag_code and plotIDs based on observations in the lab ... in the measurements datasheet and in the biomass weight datasheet
 ## Maybe to be updated ... 
 ## Could be added to cleaning of weight and measure databases ... 
 
-###Duplicate biomass bags
+###Duplicate biomass bags # To be adapted depending on "trust" level ... :-)
 db_weight <- db_weight %>%
   mutate(PlotID = case_when(
     PlotID == "E_KA_F_VV_5_B" ~ "E_KA_F_VV_4", ##KA_F_VV_5_B in lab (weight) is very likely KA_F_VV_4 in the measurement database #98% sure :)
@@ -193,11 +193,56 @@ db_weight <- db_weight %>%
 db_weight <- db_weight %>%
   rename(plotID = PlotID)
 
-#Keep Bag_code rows that are common to the two databases
+##Keep Bag_code rows that are common to the two databases
 ##Merge the two databases by Bag_code
 merged_db <- inner_join(db_measure,db_weight)#, by="Bag_code")#only keeps observations from db_measure that have a matching key in db_weight
 
-#HEIGHT ON FULL INDIV FOR NORTH SITE AS A FUNCTION OF BIOMASS OF LEAVES IN/OUT for North sites
+# 3. Check for strange HEIGHT measurements based on the biomass weight data. 
+# See Clean_WP4_dwarf-shrubs_measurements_Biomass_plots.R for more details.
+
+# 3.1 i.e, no height out while leaves biomass out. However: this does NOT mean there is a missing measurement.
+# It could be because the canopy was lying on the ground ... so to be used as an indicator only:
+# in particular, will be used to check HISODO that may be HOSODO configuration to check if the stem
+# diameter was measured on the right part of the individual (i.e, out because rooted out). 
+flags_height_NOHO <- merged_db %>%
+  filter(is.na(top_height_out_all) & is.na(top_height_in_out_all) & is.na(top_height_in_out_without_flowers) & 
+        (!is.na(biomass_alive_leaves_out) 
+         | !is.na(biomass_maybe_alive_leaves_out) # no OUT column for biomass_likely_alive_leaves_in, biomass_likely_alive_top_leaves_in
+         # | !is.na(biomass_dead_leaves_out) #checking dead in case
+         # | !is.na(biomass_maybe_dead_leaves_out) #no out column for biomass_likely_dead_leaves_in and biomass_maybe_dead_top_leaves_in
+         )) %>%
+  select(plotID, speciesID, plant_nr, Bag_code)
+
+# 3.2 i.e, no leaves biomass (or only dead) while height. Indeed, I realized it happens some times in the North plots.
+# As all the South plots have not been weighed there gonna pop out and it's OK. To be checked again later.
+# Filtering on the weighed status but it's not always reliable ...
+# SHOULD PROBABLY BE REMOVED? 
+# ATTENTION - KA_O_VM_1_VM_3 is a "to be checked"; the weighed status is set to 1 but it's probably a mistake. 
+
+flags_height_NOLEAVESOUT <- merged_db %>%
+  filter((!is.na(top_height_out_all) | !is.na(top_height_in_out_all) | !is.na(top_height_in_out_without_flowers)) & 
+           (is.na(biomass_alive_leaves_out) & is.na(biomass_maybe_alive_leaves_out))
+         & weighed_status == 1) %>%
+  select(plotID, speciesID, plant_nr, Bag_code)
+
+flags_height_NOLEAVESIN <- merged_db %>%
+  filter((!is.na(top_height_in_all) | !is.na(top_height_in_without_flowers)) & 
+           (is.na(biomass_alive_leaves_in) & is.na(biomass_likely_alive_leaves_in) & is.na(biomass_likely_alive_top_leaves_in)
+            & is.na(biomass_maybe_alive_leaves_in)) 
+         & weighed_status == 1) %>%
+  select(plotID, speciesID, plant_nr, Bag_code)
+
+# 3.3 finally, could check if there is no measurements out and with biomass out.
+# The only that shows up is KA_O_EN_3_EN_1, and I commented: 
+# JR encoding: found a out bag! But  the part is so small that I think they didn't measure the height
+flags_missing_out <- merged_db %>%
+  filter((!is.na(biomass_alive_leaves_out) | !is.na(biomass_maybe_alive_leaves_out) | !is.na(biomass_dead_leaves_out) | !is.na(biomass_maybe_dead_leaves_out)
+         | !is.na(biomass_green_stem_out) | !is.na(biomass_brown_stem_out) | !is.na(biomass_berries_flowers_out))
+        & (is.na(top_height_out_all) & is.na(top_height_in_out_all) & is.na(top_height_in_out_without_flowers) 
+        & is.na(stem_length_only_out) & is.na(stem_length_in_out) & is.na(stem_diam_out))) %>%
+  select(plotID, speciesID, plant_nr, Bag_code)
+
+# 4. HEIGHT ON FULL INDIV FOR NORTH SITE AS A FUNCTION OF BIOMASS OF LEAVES IN/OUT for North sites
 # Where height outside of the plot was measured only on the part out
 # In the South, it's the full individual height
 ## Calculate the proportion of leaves in and out
@@ -226,6 +271,8 @@ merged_db <- merged_db %>%
 ### of the full individual, taking into account the in and out parts (i.e., what was done in the South):
 ### if less biomass is outside, this tends to be less taken into account in the height measurement.
 
+### PROBLEM IN THE NORTH: FOUND TOP HEIGHT OUT WITH NO LEAVES BIOMASS OUT (or all dead) TO BE SOLVED!! 
+
 merged_db <- merged_db %>%
   mutate(top_height_in_out_all = if_else(is.na(top_height_in_out_all) & !is.na(top_height_out_all) & !is.na(top_height_in_all) & !is.na(biomass_leaves_in) & !is.na(biomass_leaves_out),
                                          ((biomass_leaves_in*top_height_in_all) + (biomass_leaves_out*top_height_out_all))/(biomass_leaves_in + biomass_leaves_out),
@@ -246,7 +293,9 @@ merged_db <- merged_db %>%
     )
   )#the remaining NA's are either individuals without measurements but with weights, or not weighed yet;
 
-#-----------------------------------------------------------------------------------------------#
+#--------------------------------------------------------------------------------------------------------------------------#
+############################################### QUICK VISUALIZATION ########################################################
+#--------------------------------------------------------------------------------------------------------------------------#
 ####### START ANALYSIS ########
 #NOTE: it's only for the INDIVIDUALS THAT ARE IN COMMON BETWEEN WEIGHT AND MEASUREMENTS DATABASE
 #IF you plot only measurements from the merged_db it's likely that you will also plot 
@@ -254,6 +303,25 @@ merged_db <- merged_db %>%
 #in the weight database.
 
 #!! maybe should remove individuals with out_part_lost as flags and "no_bag_found" as flags_weight
+
+#Taking any VV that have been weighed
+db_vv <- merged_db %>%
+  filter(SpeciesID == "VV") %>%
+  #filter(weighed_status == 1) %>%
+  filter(IndividualID %in% c("VV_1", "VV_2", "VV_3", "VV_4"))#sometimes, there are four replicates
+
+#Focus on VV or EN plots
+# Add a column names "focal_species" with "EN" or "VV" based on the "plotID" column
+db_vv <- db_vv %>%
+  mutate(focal_species = case_when(
+    str_detect(plotID, "EN") ~ "EN",
+    str_detect(plotID, "VV") ~ "VV",
+    str_detect(plotID, "CV") ~ "CV",
+    str_detect(plotID, "VM") ~ "VM",
+    TRUE ~ NA_character_
+  ))
+db_vv <- db_vv %>%
+  filter(focal_species %in% c("EN", "VV")) # Keep only rows with a focal species
 
 # Plot biomass weight as a function of stem diameter
 ##biomass_leaves_total as a function of full_indiv_stem_diameter
