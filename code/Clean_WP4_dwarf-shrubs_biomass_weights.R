@@ -265,6 +265,7 @@ biomass_raw <- biomass_raw %>%
 
 # Add flag for "no bag found" and "two individuals" in replicate bags
 # no bag found: E_SE_O_EN_2_VV_ALL; E_KA_F_EN_2_VM_ALL; E_SE_O_EN_4_VM_ALL; E_KA_O_VV_5_EN_ALL; E_LY_O_CV_2_VV_3 (CV found in bag instead)
+# and others see below
 # out bag missing: E_KA_F_VV_5_A_VM_3
 # E_SO_F_CV_2_VM_2 - looks like two individuals, remove? 
 # TO BE CONTINUED with CV and EN being processed. 
@@ -280,7 +281,11 @@ biomass_raw <- biomass_raw %>%
     Bag_code == "E_KA_F_VV_5_A_VM_3" ~ "out_bag_missing", 
     Bag_code == "E_SO_F_CV_2_VM_2" ~ "maybe_two_individuals",
     Bag_code == "E_SE_O_VM_3_VV_3" ~ "out_part_lost",
-    Bag_code == "E_LY_F_EN_1_EN_2" ~ "out_part_lost"
+    Bag_code == "E_LY_F_EN_1_EN_2" ~ "out_part_lost"#,
+    #Bag_code == "E_SO_F_CV_3_EN_3" ~ "probably_no_bag",#no bag found but no measurement either so probably no bag #just the number of harvested individuals do not match
+    #Bag_code == "E_SO_F_CV_4_EN_2" ~ "probably_no_bag",#no bag found but no measurement either so probably no bag #just the number of harvested individuals do not match
+    #Bag_code == "E_SO_F_CV_4_EN_3" ~ "probably_no_bag",#no bag found but no measurement either so probably no bag #just the number of harvested individuals do not match
+    #Bag_code == "E_SO_F_CV_4_EN_ALL" ~ "probably_no_bag",#no bag found but no measurement either so probably no bag #just the number of harvested individuals do not match
   ))
 
 #Delete unnecessary columns
