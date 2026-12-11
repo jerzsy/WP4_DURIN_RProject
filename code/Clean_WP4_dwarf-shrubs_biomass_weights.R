@@ -26,9 +26,11 @@ col_names <- c('recorder_sep','date_sep','time_begin_sep','time_end_sep','site_n
                'brown_stems_in','brown_stems_out',
                'date_red_leaves','recorder_red_leaves','pic_VM_red_leaves',
                'sep_status','dried_status','recorder_weighing','date_weighing','date_weighing_2','weighed_status',
+               'biomass_stem_all_VM_1','biomass_stem_all_VM_2','biomass_stem_all_VM_3','biomass_stem_all_VM_4',
                'biomass_brown_stem_in_1', 'biomass_brown_stem_in_2','biomass_brown_stem_in_3','biomass_brown_stem_in_4',
                'biomass_brown_stem_out',
                'biomass_dust_stem_in','biomass_dust_stem_out',
+               'biomass_leaf_stem_CV_in','biomass_leaf_stem_CV_out',
                'biomass_green_stem_in_1','biomass_green_stem_in_2','biomass_green_stem_in_3','biomass_green_stem_out',
                'biomass_leaves_all_EN_CV_1','biomass_leaves_all_EN_CV_2','biomass_leaves_all_EN_CV_3','biomass_leaves_all_EN_CV_4',
                'biomass_alive_leaves_in_1','biomass_alive_leaves_in_2','biomass_alive_leaves_in_3',
@@ -39,9 +41,9 @@ col_names <- c('recorder_sep','date_sep','time_begin_sep','time_end_sep','site_n
                'biomass_maybe_dead_leaves_in_1','biomass_maybe_dead_leaves_in_2',
                'biomass_maybe_dead_top_leaves_in',
                'biomass_dead_leaves_out','biomass_maybe_dead_leaves_out',
-               'biomass_berries_flowers_in',
-               'biomass_berries_flowers_out',
-               'petiole','biomass_dust_in','biomass_dust_out',
+               'biomass_berries_flowers_in','biomass_berries_flowers_out',
+               'petiole',
+               'biomass_dust_in','biomass_dust_out',
                'root_in_out',
                'comment_sep','comment_weighing','DO_NOT_EDIT_comment_after',
                'recorder_cut_VM','date_cut_VM','time_cut_VM','status_cut_VM','comment_cut_VM','pic_VM_from_June_23','check_JR_VM_Cut')
@@ -71,6 +73,11 @@ col_spec <- cols(
   date_weighing = col_date(format = ""),
   date_weighing_2 = col_date(format = ""),
   weighed_status = col_integer(),
+  
+  biomass_stem_all_VM_1 = col_double(),
+  biomass_stem_all_VM_2 = col_double(),
+  biomass_stem_all_VM_3 = col_double(),
+  biomass_stem_all_VM_4 = col_double(),
 
   biomass_brown_stem_in_1 = col_double(),
   biomass_brown_stem_in_2 = col_double(),
@@ -82,6 +89,9 @@ col_spec <- cols(
   biomass_dust_stem_in = col_double(),
   biomass_dust_stem_out = col_double(),
   #update with biomass_dust_stem_in and biomass_dust_stem_out
+  
+  biomass_leaf_stem_CV_in = col_double(),
+  biomass_leaf_stem_CV_out = col_double(),
   
   biomass_green_stem_in_1 = col_double(),
   biomass_green_stem_in_2 = col_double(),
@@ -147,6 +157,13 @@ biomass_raw <- read_csv(file_path, col_types = col_spec, na = c("NA","")) #I exp
 # Calculate sum of all parts inside the bag (value 1, value 2, value 3, etc) #To update if more
 biomass_raw <- biomass_raw %>%
   mutate(
+    biomass_stem_all_VM = if_else(
+      if_all(starts_with("biomass_stem_all_VM_"), is.na),
+      NA_real_,
+      rowSums(
+        select(., starts_with("biomass_stem_all_VM_")),
+        na.rm = TRUE)
+    ),
     biomass_brown_stem_in = if_else(
       if_all(starts_with("biomass_brown_stem_in_"), is.na),
       NA_real_,
@@ -187,7 +204,7 @@ biomass_raw <- biomass_raw %>%
 
 # Delete columns with individual part weights inside the bag
 biomass_raw <- biomass_raw %>%
-  select(-starts_with("biomass_brown_stem_in_"), -starts_with("biomass_green_stem_in_"), -starts_with("biomass_leaves_all_EN_CV_"), -starts_with("biomass_alive_leaves_in_"), -starts_with("biomass_maybe_dead_leaves_in_"))  
+  select(-starts_with('biomass_stem_all_VM_'), -starts_with("biomass_brown_stem_in_"), -starts_with("biomass_green_stem_in_"), -starts_with("biomass_leaves_all_EN_CV_"), -starts_with("biomass_alive_leaves_in_"), -starts_with("biomass_maybe_dead_leaves_in_"))  
 
 # Calculate the sum of in and out part (necessary for individuals weight), and add a column for that
 biomass_raw <- biomass_raw %>%
@@ -196,6 +213,16 @@ biomass_raw <- biomass_raw %>%
       is.na(biomass_brown_stem_in) & is.na(biomass_brown_stem_out),
       NA,
       rowSums(cbind(biomass_brown_stem_in, biomass_brown_stem_out), na.rm = TRUE)
+    ),
+    biomass_dust_stem_total = ifelse(
+      is.na(biomass_dust_stem_in) & is.na(biomass_dust_stem_out),
+      NA,
+      rowSums(cbind(biomass_dust_stem_in, biomass_dust_stem_out), na.rm = TRUE)
+    ),#update with biomass_dust_stem_in and biomass_dust_stem_out
+    biomass_leaf_stem_CV_total = ifelse(
+      is.na(biomass_leaf_stem_CV_in) & is.na(biomass_leaf_stem_CV_out),
+      NA,
+      rowSums(cbind(biomass_leaf_stem_CV_in, biomass_leaf_stem_CV_out), na.rm = TRUE)
     ),
     biomass_green_stem_total = ifelse(
       is.na(biomass_green_stem_in) & is.na(biomass_green_stem_out),
@@ -235,20 +262,18 @@ biomass_raw <- biomass_raw %>%
       is.na(biomass_dust_in) & is.na(biomass_dust_out),
       NA,
       rowSums(cbind(biomass_dust_in, biomass_dust_out), na.rm = TRUE)
-    ),
-    biomass_dust_stem_total = ifelse(
-      is.na(biomass_dust_stem_in) & is.na(biomass_dust_stem_out),
-      NA,
-      rowSums(cbind(biomass_dust_stem_in, biomass_dust_stem_out), na.rm = TRUE)
-    )#update with biomass_dust_stem_in and biomass_dust_stem_out
+    )
   )
+
+# Would be good to check a few things here, for instance that there is no 'brown_stem', at the same time as 'stem_all_VM' or 'green_stem', and that there is no 'leaves_all_EN_CV' at the same time as 'alive_leaves' or 'dead_leaves'
+# or likely_alive for CV/EN/VM ... 
 
 # Add a column for all the leaves (alive and dead) and all the stems (green and brown)
 # Adding biomass_leaves_all_EN_CV for the total of leaves on all bag for EN and CV
 cols_leaves <- c('biomass_leaves_all_EN_CV','biomass_alive_leaves_total','biomass_likely_alive_leaves_total','biomass_likely_alive_top_leaves_total',
                 'biomass_maybe_alive_leaves_total','biomass_dead_leaves_total','biomass_likely_dead_leaves_total',
                 'biomass_maybe_dead_leaves_total','biomass_maybe_dead_top_leaves_total','petiole')
-cols_stem <- c('biomass_dust_stem_total','biomass_brown_stem_total','biomass_green_stem_total')
+cols_stem <- c('biomass_stem_all_VM','biomass_brown_stem_total','biomass_dust_stem_total','biomass_leaf_stem_CV_total','biomass_green_stem_total')
 biomass_raw <- biomass_raw %>%
   mutate(
     biomass_leaves_total = if_else(
@@ -287,6 +312,48 @@ biomass_raw <- biomass_raw %>%
     #Bag_code == "E_SO_F_CV_4_EN_3" ~ "probably_no_bag",#no bag found but no measurement either so probably no bag #just the number of harvested individuals do not match
     #Bag_code == "E_SO_F_CV_4_EN_ALL" ~ "probably_no_bag",#no bag found but no measurement either so probably no bag #just the number of harvested individuals do not match
   ))
+
+# TO DO!!!!!!!!!!
+# Deal with E_SO_O_EN_5_EN_2. IN AND OUT parts WITH CANOPY WERE FOUND IN THE SAME BAG; so we separated in three bags: in, out, dust in AND out (i.e., the dust that
+# left in the bag that we can't differentiate if it's IN or OUT)
+# Red figures are minimum as there is also a mixed bag. 
+# Mix stem: 0.22943, Mix leaves alive: 0.15954, Mix leaves dead: 0.32557, Mix flowers: 0.00531, Mix dust: 0.04673
+# To be added for a full individual biomass or to IN or OUT. 
+
+#Deal with E_SO_F_EN_1_EN_ALL 
+# Two lines of E_SO_F_EN_1_ALL, one is E_SO_F_EN_1_EN_ALL, the other is E_SO_F_EN_1_unsure_if_in_plot because in the bags there was a part that was labelled as 
+# "not sure if in the plot"
+# You can make the decision here to consider it or not (by commenting or uncommenting)
+# Sum both lines and merged into one
+sum_SO_F_EN_1_EN_ALL <-
+  biomass_raw %>%
+  filter(
+    Bag_code == "E_SO_F_EN_1_EN_ALL" |
+      Bag_code == "E_SO_F_EN_1_EN_ALL_unsure_if_in_plot"
+  ) %>%
+  summarise(
+    across(
+      where(is.double) & !all_of(c("date_sep", "date_red_leaves", "date_weighing", "date_weighing_2", "date_cut_VM", "time_begin_sep", "time_end_sep", "time_cut_VM")),
+      \(x) if (all(is.na(x))) NA_real_ else sum(x, na.rm = TRUE)
+    )
+  )
+
+# Replace line of "E_SO_F_EN_1_EN_ALL" with the sum_SO_F_EN_1_EN_ALL for the same column names
+biomass_raw <- biomass_raw %>%
+  mutate(
+    across(
+      where(is.double) & !all_of(c("date_sep", "date_red_leaves", "date_weighing", "date_weighing_2", "date_cut_VM", "time_begin_sep", "time_end_sep", "time_cut_VM")),
+      ~ if_else(
+        Bag_code == "E_SO_F_EN_1_EN_ALL",
+        sum_SO_F_EN_1_EN_ALL[[cur_column()]],
+        .x
+      )
+    )
+  )
+
+# Remove "E_SO_F_EN_1_EN_ALL_unsure_if_in_plot" column
+biomass_raw <- biomass_raw %>%
+  filter(Bag_code != "E_SO_F_EN_1_EN_ALL_unsure_if_in_plot")
 
 #Delete unnecessary columns
 clean_data <- biomass_raw %>%
