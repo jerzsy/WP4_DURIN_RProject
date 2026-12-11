@@ -117,8 +117,24 @@ for (col in missing_cols_full_db) {
 raw_df_lab <- raw_df_lab %>%
   select(all_of(colnames(raw_df_full_db)))
 
-# Take care of E_SO_F_EN_1, EN species ID, plant_nr 2: same individual.
-## Take the average of both measurements. In the lab, stem diameter in will be remeasured on main stem.
+
+# Uncertain measurements in the lab
+
+# 1. Take care of E_SO_F_EN_1, EN species ID, plant_nr 2: same individual.
+
+## Take the average of both measurements. In the lab, stem diameter in will be remeasured on main stem:
+## Update on Sep 17, 2026: I remeasured stem diam in/out, which were different
+## in before (on the 'two' individuals): 3.40 then 2.50 (in this order in the database); remeasured is 4.71
+## out before 3.50 (for both), remeasured is 3.95
+# In the lab, it was hard to match all the many stems from inside/outside. There was a very long stem out,
+# probably attached to the rooting stem, also out. 
+# Cathy and I came back to this bag, here are the explanations: 
+# on Sep 17 2026, Cathy and Jeanne came back to this bag. Cathy remeasured combinations of in and out that 
+#were actually longer than the long stem OUT: Case A IN 30.4 OUT 27; Case B IN 29.6 OUT 30.2; then to these, 
+#you need to add the rooting stem (in two pieces) that is 18.1. I am gonna take the longest of these two, i.e, case B. 
+#For the out part then it's the sum of 30.2 + 18.1.
+# So the average here is actually just merging the two cells, as the same measurements are repeated for the two individuals.
+# EXCEPT FOR THE HEIGHT MEASUREMENTS that I'm then averaging because I don't see any better option! So it is STILL needed.
 avg_SO_F_EN_1_EN_2 <-
   raw_df_lab %>%
   filter(plotID == "E_SO_F_EN_1",
@@ -167,6 +183,12 @@ raw_df_full_db <- raw_df_full_db %>%
       )
     )
   )
+
+# 2. E_SO_F_EN_1_EN_3
+# It is worth noting that this measurement is uncertain. There were many stems to be matched IN/OUT. Cathy did her best to match them. 
+# There is a difference between stem length IN (29.8) + stem length OUT (37.2 --> 67) measured in the lab and stem length IN+OUT measured in the field (60.5)
+# Keep it?
+
 
 #Filling in missing_cols_lab in raw_df_lab with data from same columns in raw_df_full_db depending on the plotID, speciesID and plant_nr
 # Could have been done with a merge function instead, probably. 
@@ -229,6 +251,7 @@ clean_df <- bind_rows(raw_df_lab, raw_df_full_db_north) #equivalent to merge(raw
 
 # Check the difference between the South database and the lab (online) database
 # In case when entering data in the lab, some values were changed (which most of the time should not be the case)
+# Very basic code here 
 col_to_check <- setdiff(colnames(raw_df_lab),missing_cols_full_db)
 raw_df_lab_check <- raw_df_lab[which(raw_df_lab$plotID %in% raw_df_full_db_south$plotID),]  
 for (col in col_to_check){
